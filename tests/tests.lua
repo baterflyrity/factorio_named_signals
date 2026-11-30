@@ -167,12 +167,22 @@ check("migrate keeps choices", logic.normalize({ conditions = { { left = { netwo
 ---------------------------------------------------------------------------
 -- Источники на моках
 ---------------------------------------------------------------------------
+-- Строгая имитация LuaEntity: как и движок, бросает ошибку при чтении
+-- несуществующего свойства (так в 2.1 упал удалённый entity.fluidbox).
+local STRICT = {
+  __index = function(_, k) error("LuaEntity doesn't contain key " .. tostring(k) .. ".", 2) end,
+}
 local function base_entity(t, wire_nets, cb)
-  return {
+  return setmetatable({
     valid = true, type = t, unit_number = math.random(1, 1e9), surface = "nauvis", force = "player",
     get_control_behavior = function() return cb end,
     get_circuit_network = function(wid) local id = wire_nets[wid]; if id then return { network_id = id } end end,
-  }
+  }, STRICT)
+end
+local function tank_entity(cb, fluids)
+  local e = base_entity("storage-tank", {}, cb)
+  e.get_fluid_contents = function() return fluids end
+  return e
 end
 local function chest(items, wire_nets)
   local e = base_entity("container", wire_nets, nil)
@@ -193,14 +203,16 @@ check("belt pulse -> mode", select(2, sources.read(belt(0, true, {}, {}))) == "m
 check("belt off -> disabled", select(2, sources.read(belt(1, false, {}, {}))) == "disabled")
 
 -- Резервуар
-local tank = base_entity("storage-tank", {}, { read_contents = true })
-tank.fluidbox = { { name = "crude-oil", amount = 1234.7 } }
+local tank = tank_entity({ read_contents = true }, { ["crude-oil"] = 1234.7 })
 local tm, ts = sources.read(tank)
 check("tank", ts == "ok" and tm[K({ type = "fluid", name = "crude-oil" })] == 1234)
-local tank_off = base_entity("storage-tank", {}, { read_contents = false }); tank_off.fluidbox = { { name = "water", amount = 10 } }
+check("tank no fluidbox (2.1)", pcall(sources.read, tank))
+local tank_off = tank_entity({ read_contents = false }, { water = 10 })
 check("tank off", select(2, sources.read(tank_off)) == "disabled")
-local tank_empty = base_entity("storage-tank", {}, nil); tank_empty.fluidbox = {}
+local tank_empty = tank_entity(nil, {})
 check("tank empty", select(2, sources.read(tank_empty)) == "ok" and next((sources.read(tank_empty))) == nil)
+local tank_dust = tank_entity(nil, { water = 0.4 })
+check("tank < 1 unit", next((sources.read(tank_dust))) == nil)
 
 -- Манипулятор
 local function inserter(read, mode, stack)

@@ -72,9 +72,13 @@ function M.read(entity)
     -- Жидкость: сигнал = количество, округлённое вниз.
     local cb = entity.get_control_behavior()
     if cb and prop(cb, "read_contents") == false then return map, "disabled" end
-    local fluid = entity.fluidbox[1]
-    if fluid and fluid.amount >= 1 then
-      map["fluid|" .. fluid.name .. "|normal"] = math.floor(fluid.amount)
+    -- В 2.1 свойство LuaEntity.fluidbox удалено; get_fluid_contents есть
+    -- и в 2.0, и в 2.1 и не зависит от нумерации хранилищ.
+    for name, amount in pairs(entity.get_fluid_contents()) do
+      if amount >= 1 then
+        local k = "fluid|" .. name .. "|normal"
+        map[k] = (map[k] or 0) + math.floor(amount)
+      end
     end
     return map, "ok"
 
